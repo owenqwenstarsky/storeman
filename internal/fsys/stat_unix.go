@@ -8,7 +8,7 @@ import (
 	"syscall"
 )
 
-func fromOS(fi fs.FileInfo) FileInfo {
+func fromOS(_ string, fi fs.FileInfo) FileInfo {
 	out := FileInfo{
 		Name:    fi.Name(),
 		Mode:    fi.Mode(),

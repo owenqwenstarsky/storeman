@@ -29,7 +29,7 @@ func (OS) Lstat(path string) (FileInfo, error) {
 	if err != nil {
 		return FileInfo{}, err
 	}
-	return fromOS(fi), nil
+	return fromOS(path, fi), nil
 }
 
 func (OS) Remove(path string) error { return removeOS(path) }
