@@ -173,6 +173,11 @@ risk = "caution"
     instead of deleting it permanently without asking.
   - Emptying the Recycle Bin from Sweep clears it on all drives.
   - Online-only OneDrive files count as using 0 bytes.
+  - NTFS-compressed, CompactOS and sparse files (such as WSL and Docker
+    `.vhdx` disks) are counted at the space they actually use on disk, not
+    their full length. Other files count at their length.
+  - Hard links aren't detected on Windows, so hard-linked files (such as a
+    pnpm store) are counted once for each link.
 
 ## Development
 

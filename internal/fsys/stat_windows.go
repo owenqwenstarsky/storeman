@@ -7,17 +7,17 @@ import (
 	"io/fs"
 	"os"
 	"syscall"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
-const (
-	fileAttributeReadonly           = 0x1
-	fileAttributeReparsePoint       = 0x400
-	fileAttributeOffline            = 0x1000
-	fileAttributeRecallOnOpen       = 0x40000
-	fileAttributeRecallOnDataAccess = 0x400000
+var (
+	modkernel32                = windows.NewLazySystemDLL("kernel32.dll")
+	procGetCompressedFileSizeW = modkernel32.NewProc("GetCompressedFileSizeW")
 )
 
-func fromOS(fi fs.FileInfo) FileInfo {
+func fromOS(path string, fi fs.FileInfo) FileInfo {
 	out := FileInfo{
 		Name:    fi.Name(),
 		Mode:    fi.Mode(),
@@ -33,12 +33,38 @@ func fromOS(fi fs.FileInfo) FileInfo {
 		if attrs&fileAttributeReparsePoint != 0 {
 			out.Link = true
 		}
-		// Online-only cloud files (OneDrive etc.) occupy no local space.
-		if attrs&(fileAttributeOffline|fileAttributeRecallOnOpen|fileAttributeRecallOnDataAccess) != 0 {
+		switch {
+		case isOnlineOnly(attrs):
+			// Online-only cloud files (OneDrive etc.) occupy no local space.
 			out.Disk = 0
+		case wantsAllocatedSize(attrs, out.Mode, out.Size):
+			// Compressed and sparse files can use far less than their
+			// length. On failure keep the length (an overestimate).
+			if n, err := allocatedSize(path); err == nil {
+				out.Disk = n
+			}
 		}
 	}
 	return out
+}
+
+// allocatedSize returns the bytes a compressed or sparse file actually
+// occupies on disk.
+func allocatedSize(path string) (int64, error) {
+	p, err := windows.UTF16PtrFromString(extendedPath(path))
+	if err != nil {
+		return 0, err
+	}
+	var high uint32
+	r, _, callErr := procGetCompressedFileSizeW.Call(uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(&high)))
+	low := uint32(r)
+	// INVALID_FILE_SIZE is also a valid low word, so the last error decides.
+	if low == 0xFFFFFFFF {
+		if errno, ok := callErr.(syscall.Errno); ok && errno != 0 {
+			return 0, errno
+		}
+	}
+	return int64(high)<<32 | int64(low), nil
 }
 
 // removeOS clears the read-only attribute and retries, since Windows refuses
